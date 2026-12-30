@@ -189,15 +189,25 @@ async function markVisibleChatRead(){
   if(ids.length){await rest('notifications',`?id=in.(${ids.join(',')})&user_id=eq.${me}`,{method:'PATCH',body:{read_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}}).catch(()=>{})}
  }catch(e){readStatus('Could not send Seen update. Check your connection.',true);throw e}finally{readWriteBusy=false}
 }
+let lastReceiptLookup={name:'',at:0};
 async function refreshVisibleReceipts(){
  if(!session||document.hidden||R.v!=='chat'||receiptReadBusy)return;
- const n=R.n,ids=(S.chats[n]||[]).filter(m=>m.me&&m.seen!==true&&!m.pending).slice(-50).map(m=>m.i);
- if(!ids.length)return;receiptReadBusy=true;
- try{const reads=await rest('message_reads',`?select=message_id,user_id&message_id=in.(${ids.join(',')})`);applyReadReceipts(reads)}
- finally{receiptReadBusy=false}
+ const n=R.n,connection_id=S.connIds[n],friend_id=S.friendIds[n];
+ const unconfirmed=(S.chats[n]||[]).some(m=>m.me&&m.seen!==true&&!m.pending);
+ if(!connection_id||!friend_id||!unconfirmed)return;
+ if(lastReceiptLookup.name===n&&Date.now()-lastReceiptLookup.at<12000)return;
+ receiptReadBusy=true;
+ try{
+  for(let offset=0;offset<5000;offset+=500){
+   const rows=await rest('messages',`?select=id,connection_id,sender_id,kind,body&connection_id=eq.${connection_id}&sender_id=eq.${friend_id}&kind=eq.text&body=like.${encodeURIComponent(READ_ACK_PREFIX)}*&order=created_at.desc&limit=500&offset=${offset}`);
+   consumeReadAcks(rows);
+   if(rows.length<500)break;
+  }
+  lastReceiptLookup={name:n,at:Date.now()};
+ }finally{receiptReadBusy=false}
 }
 setInterval(()=>{markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{})},3000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{});refreshChatOnOpen().catch(()=>{})}});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{});refreshChatOnOpen().catch(()=>{});refreshVisibleReceipts().catch(()=>{})}});
 let syncTimer=null,syncBusy=false,deferredInstall=null;async function refreshChatOnOpen(){if(!session||R.v!=='chat'||syncBusy)return;syncBusy=true;try{await syncActiveChat()}catch{}finally{syncBusy=false}}
 function startSync(){if(syncTimer)return;let lastFullRefresh=Date.now();flushChatQueue().catch(()=>{});syncTimer=setInterval(async()=>{if(!session||document.hidden||syncBusy)return;syncBusy=true;try{await flushChatQueue();if(R.v==='chat'){if(S.online)await setPresence(R.n,false);await syncActiveChat();return}if(Date.now()-lastFullRefresh<30000)return;lastFullRefresh=Date.now();await loadAccount();await loadUserData();await loadChatMeta();if(needsInitialRefresh){needsInitialRefresh=false;if(R.v==='home')render()}else if(R.v==='chats'){const r=$('#rows');if(r)r.innerHTML=chatRows()}}catch{}finally{syncBusy=false}},5000)}
 let pendingImport=null;function downloadFile(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
