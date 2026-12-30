@@ -358,3 +358,9 @@ button.media-unavailable{width:100%;text-decoration:underline;text-underline-off
 
 .composer.has-text [data-a="img"],.composer.has-text [data-a="attach"],.composer.has-text [data-a="stickers"],.composer.has-text [data-a="voice"]{display:none!important}
 .composer.has-text textarea{padding-left:12px}
+
+/* Keep the chat composer above the mobile keyboard. */
+html.chat-viewport,html.chat-viewport body{overflow:hidden;overscroll-behavior:none}
+html.chat-viewport #phone{position:fixed;top:var(--chat-viewport-top,0px);left:0;right:0;margin:0;width:100%;max-width:none;height:var(--chat-viewport-height,100dvh);max-height:none;border-radius:0}
+html.chat-viewport .composer{margin-bottom:6px;flex-shrink:0}
+html.chat-viewport .composer textarea{font-size:16px}

@@ -602,7 +602,32 @@ function updateChatFind(move=0){
 function theme(){const v=TH[S.theme]||TH.Berry,r=document.documentElement.style;['page','card','text','muted','primary','end','on','bubble','hero'].forEach((k,i)=>r.setProperty('--'+k,v[i]));r.fontSize=S.size+'px';document.documentElement.lang=S.lang}
 function render(){theme();const key=R.v+(R.n||''),old=$('.scroll'),top=old&&key===lastView?old.scrollTop:0,oldMsgs=$('#msgs'),sameChat=oldMsgs&&key===lastView,oldMsgTop=sameChat?oldMsgs.scrollTop:0,atBottom=!sameChat||oldMsgs.scrollHeight-oldMsgs.clientHeight-oldMsgs.scrollTop<70,box=$('#box'),focusBox=box&&document.activeElement===box&&key===lastView,selection=focusBox?[box.selectionStart,box.selectionEnd]:null;
 app.innerHTML=SC[R.v]();updateReceiptLabels();if(!window.memoryAppReady){window.memoryAppReady=true;$('#startup-help')?.setAttribute('hidden','');dispatchEvent(new Event('memory-first-screen'))}const scr=$('.scr');if(key!==lastView&&scr)scr.classList.add('enter');lastView=key;
-const sc=$('.scroll');if(sc)sc.scrollTop=top;const ms=$('#msgs');if(ms){ms.scrollTop=atBottom?ms.scrollHeight:oldMsgTop;if(scrollToUnread){const marker=ms.querySelector('.unread-marker');if(marker)ms.scrollTop=marker.offsetTop-12;scrollToUnread=false}}if(chatFind.open)updateChatFind();const nextBox=$('#box');resizeComposer(nextBox);if(focusBox&&nextBox){nextBox.focus({preventScroll:true});nextBox.setSelectionRange(...selection)}}
+const sc=$('.scroll');if(sc)sc.scrollTop=top;const ms=$('#msgs');if(ms){ms.scrollTop=atBottom?ms.scrollHeight:oldMsgTop;if(scrollToUnread){const marker=ms.querySelector('.unread-marker');if(marker)ms.scrollTop=marker.offsetTop-12;scrollToUnread=false}}if(chatFind.open)updateChatFind();const nextBox=$('#box');resizeComposer(nextBox);if(focusBox&&nextBox){nextBox.focus({preventScroll:true});nextBox.setSelectionRange(...selection)}syncChatViewport()}
+let chatViewportFrame=0;
+function syncChatViewport(){
+ if(chatViewportFrame)return;
+ chatViewportFrame=requestAnimationFrame(()=>{
+  chatViewportFrame=0;
+  const root=document.documentElement,box=document.activeElement,vv=window.visualViewport;
+  const mobile=matchMedia('(max-width: 760px), (pointer: coarse)').matches;
+  const focused=mobile&&R.v==='chat'&&box?.id==='box';
+  const msgs=$('#msgs'),atBottom=msgs&&msgs.scrollHeight-msgs.clientHeight-msgs.scrollTop<90;
+  if(focused){
+   root.style.setProperty('--chat-viewport-height',(vv?.height||window.innerHeight)+'px');
+   root.style.setProperty('--chat-viewport-top',(vv?.offsetTop||0)+'px');
+   root.classList.add('chat-viewport');
+  }else{
+   root.classList.remove('chat-viewport');
+   root.style.removeProperty('--chat-viewport-height');root.style.removeProperty('--chat-viewport-top');
+  }
+  if(atBottom&&msgs)requestAnimationFrame(()=>{msgs.scrollTop=msgs.scrollHeight});
+ });
+}
+window.visualViewport?.addEventListener('resize',syncChatViewport);
+window.visualViewport?.addEventListener('scroll',syncChatViewport);
+window.addEventListener('resize',syncChatViewport);
+document.addEventListener('focusin',syncChatViewport);
+document.addEventListener('focusout',syncChatViewport);
 function resizeComposer(box=$('#box')){
  if(!box)return;box.style.height='auto';box.style.height=Math.min(120,Math.max(46,box.scrollHeight))+'px';const composer=box.closest('.composer');composer?.classList.toggle('has-text',!!box.value.trim());const sendButton=composer?.querySelector('[data-a="send"]');if(sendButton)sendButton.disabled=!box.value.trim()&&!editing;const count=$('#chat-count');if(count){const left=4000-box.value.length;count.hidden=left>500;count.textContent=left+' characters left'}
 }
