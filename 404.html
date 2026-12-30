@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#2A1336">
+  <title>Opening MEMORY…</title>
+  <style>
+    :root{color-scheme:light;font:16px system-ui,sans-serif;background:#2A1336;color:#fff}
+    body{min-height:100vh;margin:0;display:grid;place-items:center;text-align:center;padding:24px;box-sizing:border-box}
+    main{max-width:28rem}h1{font-size:1.7rem;margin:.4rem}p{color:#D3BFDD;line-height:1.5}
+    a{display:inline-block;margin-top:12px;padding:13px 22px;border-radius:999px;background:#B02E66;color:#fff;text-decoration:none;font-weight:700}
+  </style>
+  <script>
+    const destination = new URL('/', 'https://memory-site.github.io');
+    destination.search = location.search;
+    destination.hash = location.hash;
+    setTimeout(() => location.replace(destination.href), 120);
+  </script>
+</head>
+<body>
+  <main>
+    <h1>Opening MEMORY…</h1>
+    <p>This saved link has moved. If the page does not open, use the button below.</p>
+    <a href="https://memory-site.github.io/">Open MEMORY</a>
+  </main>
+</body>
+</html>
