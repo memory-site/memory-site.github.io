@@ -308,3 +308,4 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .note-reader{padding:20px 18px;overflow:visible;white-space:normal;min-width:0;box-shadow:0 6px 18px rgba(60,20,70,.12)}
 .note-reader h3{margin:0 0 10px;font-size:1.05rem;line-height:1.4}
 .note-reader .note-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;user-select:text}
+.m.me>.muted{color:var(--on);opacity:.9}
