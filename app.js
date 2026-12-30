@@ -331,7 +331,7 @@ async function refreshLivePresence(){
   if(was!==next){const label=$('#typ');if(label)label.textContent=next?t('typing'):onlineNow[name]?'Online':'';refreshFocusedChat()}
  }finally{livePresenceBusy=false}
 }
-setInterval(()=>{if(R.v==='chat')refreshLivePresence().catch(()=>{})},800);
+setInterval(()=>{if(R.v==='chat')refreshLivePresence().catch(()=>{})},500);
 const mediaPath=m=>m.storagePath||'';
 const media=m=>{
  const path=mediaPath(m),attr=path?` data-media-path="${esc(path)}"`:'';
