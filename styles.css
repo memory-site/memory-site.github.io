@@ -364,3 +364,8 @@ html.chat-viewport,html.chat-viewport body{overflow:hidden;overscroll-behavior:n
 html.chat-viewport #phone{position:fixed;top:var(--chat-viewport-top,0px);left:0;right:0;margin:0;width:100%;max-width:none;height:var(--chat-viewport-height,100dvh);max-height:none;border-radius:0}
 html.chat-viewport .composer{margin-bottom:6px;flex-shrink:0}
 html.chat-viewport .composer textarea{font-size:16px}
+
+.msgs{overscroll-behavior-y:contain;-webkit-overflow-scrolling:touch}
+.m.pop{animation:message-appear .18s ease-out}
+@keyframes message-appear{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(prefers-reduced-motion:reduce){.m.pop{animation:none}}
