@@ -287,3 +287,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .m.find-match{outline:2px solid #F6B86B;outline-offset:2px}
 .m.find-current{outline:3px solid var(--primary);outline-offset:2px}
 @media(max-width:340px){#phone:has(#msgs) header{gap:5px!important;padding:8px!important}#phone:has(#msgs) header .btn{font-size:.7rem;padding:7px}}
+
+/* Keep the one-to-one chat header readable in the narrow phone frame. */
+.scr:has(.msgs)>header{gap:6px;min-width:0}
+.scr:has(.msgs)>header>.grow{flex:1 1 80px;min-width:0}
+.scr:has(.msgs)>header h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
