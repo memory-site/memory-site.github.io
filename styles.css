@@ -353,3 +353,5 @@ button.media-unavailable{width:100%;text-decoration:underline;text-underline-off
 .receipt{display:block;font-size:.72rem;line-height:1.3;margin-top:3px;font-weight:600;text-align:right}
 
 .receipt[hidden]{display:none!important}
+
+.typing-feedback{padding:4px 16px;color:var(--muted);font-size:.72rem}.typing-feedback[hidden]{display:none!important}

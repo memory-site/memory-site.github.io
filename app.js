@@ -242,7 +242,7 @@ async function loadUserData(){if(!session)return;const me=currentUserId(),connTo
  const noteMap=Object.fromEntries(notes.map(x=>[x.memory_id,x])),favSet=new Set(favs.map(x=>x.memory_id)),reactionMap={},sharesByMemory=new Map(),repliesByMemory=new Map();for(const r of memoryReactions)(reactionMap[r.memory_id]??=[]).push({userId:r.user_id,emoji:r.emoji});for(const share of shares){if(!sharesByMemory.has(share.memory_id))sharesByMemory.set(share.memory_id,[]);sharesByMemory.get(share.memory_id).push(share)}for(const reply of replies){if(!repliesByMemory.has(reply.memory_id))repliesByMemory.set(reply.memory_id,[]);repliesByMemory.get(reply.memory_id).push(reply)}S.mems=await Promise.all(rows.map(async m=>{const rel=sharesByMemory.get(m.id)||[],names=rel.map(s=>S.friends.find(n=>S.connIds[n]===s.connection_id)).filter(Boolean),ownerName=S.friends.find(n=>S.friendIds[n]===m.owner_id)||'Friend',note=noteMap[m.id];let src='';if(m.storage_path)try{src=await signedAvatar(m.storage_path)}catch{}const rep={};for(const r of repliesByMemory.get(m.id)||[]){const n=m.owner_id===me?(S.friends.find(x=>S.friendIds[x]===r.thread_user_id)||'Friend'):ownerName;(rep[n]??=[]).push({id:r.id,me:r.author_id===me,x:r.body,at:new Date(r.created_at).getTime()})}return{i:m.id,at:new Date(m.taken_at||m.created_at).getTime(),x:m.kind==='note'?note?.body||m.caption:m.caption,caption:m.caption,noteTitle:note?.title||'',note:m.kind==='note',src,storagePath:m.storage_path,kind:m.kind,ownerId:m.owner_id,from:m.owner_id===me?'':ownerName,with:names,rep,fav:favSet.has(m.id),mood:m.mood||'',reactions:reactionMap[m.id]||[],myReaction:(reactionMap[m.id]||[]).find(r=>r.userId===me)?.emoji||'',size:m.size_bytes}}));
  const receiptRows=messages.filter(x=>readAckIds(x)!==null),receiptIds=new Set([...receiptRows.map(x=>x.id),...messages.filter(x=>typingStamp(x)!==null).map(x=>x.id)]);for(let i=messages.length-1;i>=0;i--)if(receiptIds.has(messages[i].id))messages.splice(i,1);for(let i=notifications.length-1;i>=0;i--)if(receiptIds.has(notifications[i].entity_id))notifications.splice(i,1);const pollIds=messages.filter(x=>x.kind==='poll').map(x=>x.id),eventIds=messages.filter(x=>x.kind==='event').map(x=>x.id),[pollVotes,eventVotes]=await Promise.all([pollIds.length?rest('poll_votes',`?select=message_id,user_id,option_indexes&message_id=in.(${pollIds.join(',')})`):Promise.resolve([]),eventIds.length?rest('chat_event_rsvps',`?select=message_id,user_id,response&message_id=in.(${eventIds.join(',')})`):Promise.resolve([])]);S.albums=albums;S.notifications=notifications;S.chats={};S.unread={};if(connIds.length){S.chatPrefs={};for(const st of settings){const n=S.friends.find(x=>S.connIds[x]===st.connection_id);if(n){S.wall[n]=st.wallpaper||'';S.chatPrefs[n]={pinned:!!st.pinned,archived:!!st.archived,muted:!!st.muted,muteUntil:st.mute_until||null,disappearing:Number(st.disappearing_seconds)||0,lockHash:st.lock_hash||''}}}const messageById=new Map(messages.map(x=>[x.id,x])),hydrated=await Promise.all(messages.map(async row=>{const otherId=connToFriend[row.connection_id],n=S.friends.find(x=>S.friendIds[x]===otherId);if(!n)return null;let src='';if(row.storage_path&&!row.view_once)try{src=await signedAvatar(row.storage_path)}catch{}const quote=messageById.get(row.quote_id);return{n,m:{i:row.id,me:row.sender_id===me,senderId:row.sender_id,connectionId:row.connection_id,x:row.deleted_at?'Message removed':row.kind==='text'?row.body:row.body,src,storagePath:row.storage_path,fileName:row.file_name||'',kind:row.kind,forwarded:!!row.forwarded,expiresAt:row.expires_at?new Date(row.expires_at).getTime():0,pinnedUntil:row.pinned_until?new Date(row.pinned_until).getTime():0,viewOnce:!!row.view_once,openedAt:row.opened_at?new Date(row.opened_at).getTime():0,pollVotes:pollVotes.filter(v=>v.message_id===row.id),eventVotes:eventVotes.filter(v=>v.message_id===row.id),audio:row.kind==='audio'?src:'',at:new Date(row.created_at).getTime(),re:quote?.id,quoteText:quote?.body,ed:!!row.edited_at,deletedAt:row.deleted_at,r:row.message_reactions?.[0]?.emoji||'',react:row.message_reactions?.[0]?.emoji||'',star:!!row.message_stars?.some(s=>s.user_id===me)}}}));for(const item of hydrated)if(item)(S.chats[item.n]??=[]).push(item.m);const hiddenIds=new Set(hiddenRows.map(h=>h.message_id));for(const n of S.friends)S.chats[n]=(S.chats[n]||[]).filter(m=>!hiddenIds.has(m.i));const incoming=S.notifications.filter(n=>n.type==='message'&&!n.read_at);for(const no of incoming){const m=messages.find(x=>x.id===no.entity_id);if(!m)continue;const friend=S.friends.find(n=>S.connIds[n]===connToFriend[m.connection_id]);if(friend)S.unread[friend]=(S.unread[friend]||0)+1}consumeReadAcks(receiptRows)}
 }
-async function loadChatMeta(){if(!session)return;const me=currentUserId(),ids=Object.values(S.chats).flat().map(m=>m.i),connections=Object.values(S.connIds),friendIds=Object.values(S.friendIds);if(ids.length){const outgoing=Object.values(S.chats).flat().filter(m=>m.me).slice(-100);for(let i=0;i<outgoing.length;i+=50){const batch=outgoing.slice(i,i+50);if(!batch.length)continue;const reads=await rest('message_reads',`?select=message_id,user_id,read_at&message_id=in.(${batch.map(m=>m.i).join(',')})`);applyReadReceipts(reads)}}if(connections.length){const [presence,prefs]=await Promise.all([rest('chat_presence',`?select=user_id,connection_id,typing,online,updated_at&connection_id=in.(${connections.join(',')})`),rest('profiles',`?select=id,typing_seen,show_online&id=in.(${friendIds.join(',')})`)]);const pref=Object.fromEntries(prefs.map(x=>[x.id,x.typing_seen]));const onlinePref=Object.fromEntries(prefs.map(x=>[x.id,x.show_online]));for(const n of S.friends){const p=presence.find(x=>x.connection_id===S.connIds[n]&&x.user_id===S.friendIds[n]);typing[n]=!!(pref[S.friendIds[n]]!==false&&p?.typing&&Date.now()-new Date(p.updated_at).getTime()<15000);onlineNow[n]=!!(onlinePref[S.friendIds[n]]&&p?.online&&Date.now()-new Date(p.updated_at).getTime()<25000)}}}
+async function loadChatMeta(){if(!session)return;const me=currentUserId(),ids=Object.values(S.chats).flat().map(m=>m.i),connections=Object.values(S.connIds),friendIds=Object.values(S.friendIds);if(ids.length){const outgoing=Object.values(S.chats).flat().filter(m=>m.me).slice(-100);for(let i=0;i<outgoing.length;i+=50){const batch=outgoing.slice(i,i+50);if(!batch.length)continue;const reads=await rest('message_reads',`?select=message_id,user_id,read_at&message_id=in.(${batch.map(m=>m.i).join(',')})`);applyReadReceipts(reads)}}if(connections.length){const [presence,prefs]=await Promise.all([rest('chat_presence',`?select=user_id,connection_id,typing,online,updated_at&connection_id=in.(${connections.join(',')})`),rest('profiles',`?select=id,typing_seen,show_online&id=in.(${friendIds.join(',')})`)]);const pref=Object.fromEntries(prefs.map(x=>[x.id,x.typing_seen]));const onlinePref=Object.fromEntries(prefs.map(x=>[x.id,x.show_online]));for(const n of S.friends){const p=presence.find(x=>x.connection_id===S.connIds[n]&&x.user_id===S.friendIds[n]);if(R.v!=='chat'||R.n!==n)typing[n]=!!(pref[S.friendIds[n]]!==false&&p?.typing&&Date.now()-new Date(p.updated_at).getTime()<15000);onlineNow[n]=!!(onlinePref[S.friendIds[n]]&&p?.online&&Date.now()-new Date(p.updated_at).getTime()<25000)}}}
 async function syncActiveChat(){const n=R.n,connection_id=S.connIds[n],me=currentUserId();if(!session||!connection_id)return;const [rows,hiddenRows]=await Promise.all([rest('messages',`?select=id,connection_id,sender_id,kind,body,storage_path,file_name,quote_id,forwarded,expires_at,pinned_until,view_once,opened_at,created_at,edited_at,deleted_at,message_reactions(user_id,emoji),message_stars(user_id)&connection_id=eq.${connection_id}&order=created_at.desc&limit=80`),rest('message_hidden',`?select=message_id&user_id=eq.${me}`)]);rows.reverse();const receiptRows=rows.filter(x=>readAckIds(x)!==null);for(let i=rows.length-1;i>=0;i--)if(readAckIds(rows[i])!==null||typingStamp(rows[i])!==null)rows.splice(i,1);const pollIds=rows.filter(x=>x.kind==='poll').map(x=>x.id),eventIds=rows.filter(x=>x.kind==='event').map(x=>x.id),[pollVotes,eventVotes]=await Promise.all([pollIds.length?rest('poll_votes',`?select=message_id,user_id,option_indexes&message_id=in.(${pollIds.join(',')})`):Promise.resolve([]),eventIds.length?rest('chat_event_rsvps',`?select=message_id,user_id,response&message_id=in.(${eventIds.join(',')})`):Promise.resolve([])]);const hidden=new Set(hiddenRows.map(x=>x.message_id)),existing=S.chats[n]||[],oldById=new Map(existing.map(x=>[x.i,x])),remoteIds=new Set(rows.map(x=>x.id)),quoteById=new Map(rows.map(x=>[x.id,x])),hydrated=await Promise.all(rows.filter(row=>!hidden.has(row.id)).map(async row=>{const old=oldById.get(row.id),quote=quoteById.get(row.quote_id)||oldById.get(row.quote_id);let src=old?.storagePath===row.storage_path?old.src||'':'';if(row.storage_path&&!row.view_once&&!src)try{src=await signedAvatar(row.storage_path)}catch{}return{i:row.id,me:row.sender_id===me,seen:old?.seen===true,seenAt:old?.seenAt||0,senderId:row.sender_id,connectionId:row.connection_id,x:row.deleted_at?'Message removed':row.body||'',src,storagePath:row.storage_path,fileName:row.file_name||'',kind:row.kind,forwarded:!!row.forwarded,expiresAt:row.expires_at?new Date(row.expires_at).getTime():0,pinnedUntil:row.pinned_until?new Date(row.pinned_until).getTime():0,viewOnce:!!row.view_once,openedAt:row.opened_at?new Date(row.opened_at).getTime():0,pollVotes:pollVotes.filter(v=>v.message_id===row.id),eventVotes:eventVotes.filter(v=>v.message_id===row.id),audio:row.kind==='audio'?src:'',at:new Date(row.created_at).getTime(),re:row.quote_id,quoteText:quote?.body||old?.quoteText||'',ed:!!row.edited_at,deletedAt:row.deleted_at,r:row.message_reactions?.[0]?.emoji||'',react:row.message_reactions?.[0]?.emoji||'',star:!!row.message_stars?.some(s=>s.user_id===me)}}));const changed=hydrated.some(m=>{const old=oldById.get(m.i);return !old||old.x!==m.x||old.src!==m.src||old.ed!==m.ed||old.deletedAt!==m.deletedAt||old.r!==m.r||old.star!==m.star||JSON.stringify(old.pollVotes||[])!==JSON.stringify(m.pollVotes||[])||JSON.stringify(old.eventVotes||[])!==JSON.stringify(m.eventVotes||[])||old.openedAt!==m.openedAt})||existing.some(m=>remoteIds.has(m.i)&&hidden.has(m.i));const kept=existing.filter(m=>m.pending||!remoteIds.has(m.i));S.chats[n]=[...kept,...hydrated].sort((a,b)=>a.at-b.at);consumeReadAcks(receiptRows);await loadChatMeta();if(changed&&R.v==='chat'&&R.n===n)refreshFocusedChat();if(R.v==='chat'&&R.n===n)markVisibleChatRead().catch(()=>{})}
 const presenceWriteTimes=new Map(),presenceWriteChains=new Map();
 async function setPresence(name,isTyping,leaving=false){
@@ -255,45 +255,62 @@ async function setPresence(name,isTyping,leaving=false){
  presenceWriteChains.set(connection_id,task);
  try{await task}catch{}finally{if(presenceWriteChains.get(connection_id)===task)presenceWriteChains.delete(connection_id)}
 }
+function typingFeedback(name,message){
+ if(R.v!=='chat'||R.n!==name)return;
+ const el=$('#typing-feedback');if(el){el.textContent=message;el.hidden=!message}
+}
 const typingWrites=new Map();
 function setChatTyping(name,active){
  const connection_id=S.connIds[name],me=currentUserId();
  if(!session||!connection_id||!me||active&&!S.typingOn)return;
  let state=typingWrites.get(connection_id);
  if(!state){state={id:null,created:0,lastAttempt:0,chain:Promise.resolve()};typingWrites.set(connection_id,state)}
- const at=Date.now();if(active&&at-state.lastAttempt<2000)return;
+ const at=Date.now();if(active&&at-state.lastAttempt<1800)return;
  state.lastAttempt=at;
  state.chain=state.chain.catch(()=>{}).then(async()=>{
-  if(!state.id){
-   if(!active)return;
-   const rows=await rest('messages',`?select=id,body,kind,created_at&connection_id=eq.${connection_id}&sender_id=eq.${me}&kind=eq.text&body=like.${encodeURIComponent(TYPING_PREFIX)}*&order=created_at.desc&limit=1`);
-   const row=rows[0];if(row&&typingStamp(row)!==null&&Date.now()-Date.parse(row.created_at)<600000){state.id=row.id;state.created=Date.parse(row.created_at)}
-  }
   if(active&&(!state.id||Date.now()-state.created>=600000)){
-   const id=uid();await rest('messages','',{method:'POST',body:{id,connection_id,sender_id:me,kind:'text',body:TYPING_PREFIX+Date.now()},headers:{Prefer:'return=minimal'}});
-   state.id=id;state.created=Date.now();return;
+   const id=uid();
+   await rest('messages','',{method:'POST',body:{id,connection_id,sender_id:me,kind:'text',body:TYPING_PREFIX+Date.now()},headers:{Prefer:'return=minimal'}});
+   state.id=id;state.created=Date.now();typingFeedback(name,'');return;
   }
-  if(state.id)await rest('messages',`?id=eq.${state.id}`,{method:'PATCH',body:{body:TYPING_PREFIX+(active?Date.now():0),edited_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}});
- }).catch(()=>{state.id=null});
+  if(state.id){
+   const updated=await rest('messages',`?id=eq.${state.id}`,{method:'PATCH',body:{body:TYPING_PREFIX+(active?Date.now():0),edited_at:new Date().toISOString()},headers:{Prefer:'return=representation'}});
+   if(!Array.isArray(updated)||!updated.length)throw Error('Typing update was not saved');
+  }
+  typingFeedback(name,'');
+ }).catch(()=>{state.id=null;if(active)typingFeedback(name,'Typing indicator could not connect. Retrying while you type.')});
 }
-let livePresenceBusy=false;
+async function fetchTypingMarkers(connection_id,sender_id){
+ const base=`?select=id,body,kind,created_at&connection_id=eq.${connection_id}&sender_id=eq.${sender_id}&kind=eq.text&order=created_at.desc`;
+ try{return await rest('messages',base+'&body=like.'+encodeURIComponent(TYPING_PREFIX)+'*&limit=10')}
+ catch{return rest('messages',base+'&limit=100')}
+}
+let livePresenceBusy=false;const observedTyping=new Map();
 async function refreshLivePresence(){
  if(!session||document.hidden||R.v!=='chat'||livePresenceBusy)return;
  const name=R.n,connection_id=S.connIds[name],friend_id=S.friendIds[name];if(!connection_id||!friend_id)return;
  livePresenceBusy=true;
  try{
-  const [rows,prefs,markers]=await Promise.all([
-   rest('chat_presence',`?select=user_id,typing,online,updated_at&connection_id=eq.${connection_id}&user_id=eq.${friend_id}`),
+  const [markersResult,prefsResult,presenceResult]=await Promise.allSettled([
+   fetchTypingMarkers(connection_id,friend_id),
    rest('profiles',`?select=typing_seen,show_online&id=eq.${friend_id}`),
-   rest('messages',`?select=id,body,kind&connection_id=eq.${connection_id}&sender_id=eq.${friend_id}&kind=eq.text&body=like.${encodeURIComponent(TYPING_PREFIX)}*&order=created_at.desc&limit=1`)
+   rest('chat_presence',`?select=user_id,online,updated_at&connection_id=eq.${connection_id}&user_id=eq.${friend_id}`)
   ]);
   if(R.v!=='chat'||R.n!==name)return;
-  const p=rows[0],pref=prefs[0],fresh=p&&Date.now()-new Date(p.updated_at).getTime()<12000;
-  const stamp=markers[0]?typingStamp(markers[0]):0,age=Date.now()-stamp;
-  const was=!!typing[name],next=!!(pref?.typing_seen!==false&&stamp&&age>=-2000&&age<5500);
-  typing[name]=next;onlineNow[name]=!!(pref?.show_online&&fresh&&p.online);
+  const pref=prefsResult.status==='fulfilled'?prefsResult.value[0]:null;
+  const p=presenceResult.status==='fulfilled'?presenceResult.value[0]:null;
+  const marker=markersResult.status==='fulfilled'?markersResult.value.find(r=>typingStamp(r)!==null):null;
+  const stamp=marker?typingStamp(marker):0,nowAt=Date.now(),previous=observedTyping.get(connection_id);
+  let observation=previous;
+  if(!previous||previous.stamp!==stamp||previous.id!==marker?.id){
+   const age=nowAt-stamp,changed=!!previous&&previous.id===marker?.id&&previous.stamp!==stamp;
+   observation={id:marker?.id,stamp,at:stamp&&(changed||age>=-60000&&age<10000)?nowAt:0};
+   observedTyping.set(connection_id,observation);
+  }
+  const was=!!typing[name],next=!!(pref?.typing_seen!==false&&stamp&&observation?.at&&nowAt-observation.at<5500);
+  typing[name]=next;onlineNow[name]=!!(pref?.show_online&&p?.online&&nowAt-Date.parse(p.updated_at)<12000);
   if(was!==next){const label=$('#typ');if(label)label.textContent=next?t('typing'):onlineNow[name]?'Online':'';refreshFocusedChat()}
- }catch{}finally{livePresenceBusy=false}
+ }finally{livePresenceBusy=false}
 }
 setInterval(()=>{if(R.v==='chat')refreshLivePresence().catch(()=>{})},1800);
 const mediaPath=m=>m.storagePath||'';
@@ -361,6 +378,7 @@ return `<div class="scr" style="${w?`background:linear-gradient(${w}33,${w}11),v
 <header class="row chat-header"><button class="ib" data-a="backnav" aria-label="Back">${ic('back')}</button>${av(n,44)}<div class="grow chat-identity"><h2>${esc(n)}</h2><div id="typ">${typing[n]?t('typing'):onlineNow[n]?'Online':''}</div></div><button class="ib soft" data-a="chatfind" aria-label="Search this chat">${ic('search',19)}</button><button class="ib soft" data-a="chatoptions" aria-label="Chat options">⋯</button></header>
 ${chatFindBar()}
 <div id="read-status" class="read-status" role="status" hidden><span></span><button data-a="readretry" hidden>Retry</button></div>
+<div id="typing-feedback" class="typing-feedback" role="status" hidden></div>
 <div class="msgs" id="msgs">${list.length?'':`<div class="chat-empty"><span aria-hidden="true">♡</span><b>Start the conversation</b><p>Send a message or share a photo to begin.</p></div>`}${list.map((m,i)=>`${i===0||new Date(m.at).toDateString()!==new Date(list[i-1].at).toDateString()?`<div class="muted center" style="padding:12px 0 4px;font-size:.75rem">${dayLabel(m.at)}</div>`:``}${m.i===unreadAnchor?'<div class="unread-marker" role="separator" aria-label="Unread messages">Unread messages</div>':''}${bubble(n,m)}`).join('')}${typing[n]?`<div class="m them dots" aria-label="${t('typing')}"><i></i><i></i><i></i></div>`:''}</div>
 <button id="chat-latest" class="chat-latest" data-a="chatlatest" hidden>↓ New messages</button>
 ${replyTo||editing?`<div class="row soft" style="margin:0 14px 6px;border-radius:16px;padding:4px 4px 4px 14px;background:var(--bubble)"><div class="grow one muted">${editing?t('edit'):t('reply')}: ${esc(preview(editing||replyTo))}</div><button class="ib" data-a="noreply" aria-label="${t('cancel')}">${ic('close',18)}</button></div>`:''}
