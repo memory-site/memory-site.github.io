@@ -304,3 +304,7 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .timeline-label{font-size:.9rem;color:var(--muted);margin:14px 0 8px}
 .chat-upload-preview{display:grid;place-items:center;overflow:hidden;border-radius:18px;background:var(--bubble);min-height:80px}
 .chat-upload-preview img,.chat-upload-preview video{display:block;max-width:100%;width:100%;max-height:45vh;object-fit:contain}
+.drawer:has(.note-reader)>*{flex-shrink:0}
+.note-reader{padding:20px 18px;overflow:visible;white-space:normal;min-width:0;box-shadow:0 6px 18px rgba(60,20,70,.12)}
+.note-reader h3{margin:0 0 10px;font-size:1.05rem;line-height:1.4}
+.note-reader .note-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;user-select:text}
