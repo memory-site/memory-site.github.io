@@ -355,3 +355,6 @@ button.media-unavailable{width:100%;text-decoration:underline;text-underline-off
 .receipt[hidden]{display:none!important}
 
 .typing-feedback{padding:4px 16px;color:var(--muted);font-size:.72rem}.typing-feedback[hidden]{display:none!important}
+
+.composer.has-text [data-a="img"],.composer.has-text [data-a="attach"],.composer.has-text [data-a="stickers"],.composer.has-text [data-a="voice"]{display:none!important}
+.composer.has-text textarea{padding-left:12px}
