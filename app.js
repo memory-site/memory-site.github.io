@@ -262,7 +262,8 @@ function typingFeedback(name,message){
 const typingWrites=new Map();
 function setChatTyping(name,active){
  const connection_id=S.connIds[name],me=currentUserId();
- if(!session||!connection_id||!me||active&&!S.typingOn)return;
+ if(!session||!connection_id||!me)return;
+ if(active&&!S.typingOn){typingFeedback(name,'Typing and seen is off in your privacy settings.');return}
  let state=typingWrites.get(connection_id);
  if(!state){state={id:null,created:0,lastAttempt:0,chain:Promise.resolve()};typingWrites.set(connection_id,state)}
  const at=Date.now();if(active&&at-state.lastAttempt<1800)return;
@@ -270,7 +271,7 @@ function setChatTyping(name,active){
  state.chain=state.chain.catch(()=>{}).then(async()=>{
   if(active&&(!state.id||Date.now()-state.created>=600000)){
    const id=uid();
-   await rest('messages','',{method:'POST',body:{id,connection_id,sender_id:me,kind:'text',body:TYPING_PREFIX+Date.now()},headers:{Prefer:'return=minimal'}});
+   await rest('messages','',{method:'POST',body:{id,connection_id,sender_id:me,kind:'text',body:TYPING_PREFIX+Date.now(),edited_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}});
    state.id=id;state.created=Date.now();typingFeedback(name,'');return;
   }
   if(state.id){
@@ -281,25 +282,27 @@ function setChatTyping(name,active){
  }).catch(()=>{state.id=null;if(active)typingFeedback(name,'Typing indicator could not connect. Retrying while you type.')});
 }
 async function fetchTypingMarkers(connection_id,sender_id){
- const base=`?select=id,body,kind,created_at&connection_id=eq.${connection_id}&sender_id=eq.${sender_id}&kind=eq.text&order=created_at.desc`;
+ const base=`?select=id,body,kind,created_at,edited_at&connection_id=eq.${connection_id}&sender_id=eq.${sender_id}&kind=eq.text&order=edited_at.desc.nullslast,created_at.desc`;
  try{return await rest('messages',base+'&body=like.'+encodeURIComponent(TYPING_PREFIX)+'*&limit=10')}
  catch{return rest('messages',base+'&limit=100')}
 }
 let livePresenceBusy=false;const observedTyping=new Map();
+function typingRequestTimeout(p){return Promise.race([p,new Promise((_,reject)=>setTimeout(()=>reject(Error('Typing sync timed out')),4500))])}
 async function refreshLivePresence(){
  if(!session||document.hidden||R.v!=='chat'||livePresenceBusy)return;
  const name=R.n,connection_id=S.connIds[name],friend_id=S.friendIds[name];if(!connection_id||!friend_id)return;
  livePresenceBusy=true;
  try{
   const [markersResult,prefsResult,presenceResult]=await Promise.allSettled([
-   fetchTypingMarkers(connection_id,friend_id),
-   rest('profiles',`?select=typing_seen,show_online&id=eq.${friend_id}`),
-   rest('chat_presence',`?select=user_id,online,updated_at&connection_id=eq.${connection_id}&user_id=eq.${friend_id}`)
+   typingRequestTimeout(fetchTypingMarkers(connection_id,friend_id)),
+   typingRequestTimeout(rest('profiles',`?select=typing_seen,show_online&id=eq.${friend_id}`)),
+   typingRequestTimeout(rest('chat_presence',`?select=user_id,online,updated_at&connection_id=eq.${connection_id}&user_id=eq.${friend_id}`))
   ]);
   if(R.v!=='chat'||R.n!==name)return;
   const pref=prefsResult.status==='fulfilled'?prefsResult.value[0]:null;
   const p=presenceResult.status==='fulfilled'?presenceResult.value[0]:null;
-  const marker=markersResult.status==='fulfilled'?markersResult.value.find(r=>typingStamp(r)!==null):null;
+  const candidates=markersResult.status==='fulfilled'?markersResult.value.filter(r=>typingStamp(r)!==null):[];
+  const marker=candidates.sort((a,b)=>(Date.parse(b.edited_at)||Date.parse(b.created_at)||0)-(Date.parse(a.edited_at)||Date.parse(a.created_at)||0))[0]||null;
   const stamp=marker?typingStamp(marker):0,nowAt=Date.now(),previous=observedTyping.get(connection_id);
   let observation=previous;
   if(!previous||previous.stamp!==stamp||previous.id!==marker?.id){
@@ -312,7 +315,7 @@ async function refreshLivePresence(){
   if(was!==next){const label=$('#typ');if(label)label.textContent=next?t('typing'):onlineNow[name]?'Online':'';refreshFocusedChat()}
  }finally{livePresenceBusy=false}
 }
-setInterval(()=>{if(R.v==='chat')refreshLivePresence().catch(()=>{})},1800);
+setInterval(()=>{if(R.v==='chat')refreshLivePresence().catch(()=>{})},1200);
 const mediaPath=m=>m.storagePath||'';
 const media=m=>{
  const path=mediaPath(m),attr=path?` data-media-path="${esc(path)}"`:'';
@@ -634,7 +637,7 @@ addEventListener('popstate',e=>{
  else if(state&&SC[state]){if(e.state.seg)seg=e.state.seg;go(state,e.state.n,false)}
  else{go('home',undefined,false);history.replaceState({memoryNav:'home'},'')}
 });
-function go(v,n,record=true){if(v==='chat'&&(R.v!=='chat'||R.n!==n)){const count=Number(S.unread[n]||0);unreadAnchor=firstUnreadId(chatDisplayMessages(n),count);scrollToUnread=!!unreadAnchor}else if(v!=='chat'){unreadAnchor=null;scrollToUnread=false}clearTimeout(slideTimer);if(v!=='home'){endSelection();memoryQuery=''}if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}if(v!=='chat'||n!==R.n)chatFind={open:false,query:'',index:0};if(record&&!(R.v===v&&R.n===n))recordRoute(v,n);if(R.v==='chat'&&R.n&&!(v==='chat'&&n===R.n)){setChatTyping(R.n,false);setPresence(R.n,false,true)}R={v,n};if(v==='chat'&&n)setPresence(n,false);O=null;over.innerHTML='';replyTo=editing=null;if(v==='chat'){delete S.unread[n];save()}render();if(v==='chat'){markVisibleChatRead().catch(()=>{});refreshChatOnOpen().catch(()=>{})}}
+function go(v,n,record=true){if(v==='chat'&&(R.v!=='chat'||R.n!==n)){const count=Number(S.unread[n]||0);unreadAnchor=firstUnreadId(chatDisplayMessages(n),count);scrollToUnread=!!unreadAnchor}else if(v!=='chat'){unreadAnchor=null;scrollToUnread=false}clearTimeout(slideTimer);if(v!=='home'){endSelection();memoryQuery=''}if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}if(v!=='chat'||n!==R.n)chatFind={open:false,query:'',index:0};if(record&&!(R.v===v&&R.n===n))recordRoute(v,n);if(R.v==='chat'&&R.n&&!(v==='chat'&&n===R.n)){setChatTyping(R.n,false);setPresence(R.n,false,true)}R={v,n};if(v==='chat'&&n)setPresence(n,false);O=null;over.innerHTML='';replyTo=editing=null;if(v==='chat'){delete S.unread[n];save()}render();if(v==='chat'){markVisibleChatRead().catch(()=>{});refreshChatOnOpen().catch(()=>{});refreshLivePresence().catch(()=>{})}}
 function sheet(html){clearTimeout(slideTimer);over.innerHTML=`<div class="veil" data-a="veil"><div class="drawer col" role="dialog" aria-modal="true">${html}</div></div>`;const b=over.querySelector('button,input');if(b)b.focus({preventScroll:true})}
 const shut=()=>{clearTimeout(slideTimer);if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}over.innerHTML='';O=null;clearTimeout(stTimer)};
 let tstTimer;
