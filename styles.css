@@ -309,3 +309,23 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .note-reader h3{margin:0 0 10px;font-size:1.05rem;line-height:1.4}
 .note-reader .note-body{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.65;user-select:text}
 .m.me>.muted{color:var(--on);opacity:.9}
+.retry-message{font-size:.75rem;text-decoration:underline;text-underline-offset:3px;min-height:32px;padding:2px 6px;color:inherit}
+.media-unavailable{display:grid;place-items:center;min-height:70px;padding:12px;border-radius:14px;background:var(--bubble);color:var(--text);font-size:.8rem;text-align:center}
+button.media-unavailable{width:100%;text-decoration:underline;text-underline-offset:3px}
+
+/* Keep the navigation outside the scrolling content. */
+.scr:has(>nav)>nav{position:relative;left:auto;right:auto;bottom:auto;flex:none;margin:0 14px max(14px,env(safe-area-inset-bottom));height:70px}
+.scr:has(>nav) .sheet{padding-bottom:26px}
+.scr:has(>nav)>.scroll{min-height:0}
+@media(min-width:760px){
+ #phone{max-width:min(900px,calc(100% - 48px))}
+ .hero{padding:26px 30px 48px}
+ .sheet{padding:22px 28px 30px}
+ .grid:has(>.tile){columns:3;column-gap:16px}
+ .grid:not(:has(>.tile)){grid-template-columns:repeat(3,minmax(0,1fr))}
+ .scr:has(>nav)>nav{width:min(540px,calc(100% - 28px));align-self:center;margin-inline:auto}
+ .chat-header{padding:16px 24px}
+ .msgs{padding:18px 24px}
+ .m{max-width:65%}
+ .composer{margin:0 20px 16px}
+}
