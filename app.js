@@ -131,7 +131,7 @@ function refreshFocusedChat(){
  if(typing[n])box.insertAdjacentHTML('beforeend',`<div class="m them dots" aria-label="${t('typing')}"><i></i><i></i><i></i></div>`);
  const typ=$('#typ');if(typ)typ.textContent=typing[n]?t('typing'):onlineNow[n]?'Online':'';
  if(atBottom)box.scrollTop=box.scrollHeight;else if(added){const latest=$('#chat-latest');if(latest){latest.textContent='↓ New messages';latest.hidden=false}}
- if(list.length)box.querySelector('.chat-empty')?.remove();
+ if(list.length)box.querySelector('.chat-empty')?.remove();updateReceiptLabels();
 }
 const markedReads=new Set();let readWriteBusy=false,receiptReadBusy=false;
 function receiptText(m){
@@ -145,8 +145,12 @@ function receiptText(m){
 }
 function updateReceiptLabels(){
  if(R.v!=='chat')return;
- for(const m of S.chats[R.n]||[])if(m.me&&m.seen){
-  const label=document.querySelector(`[data-read-id="${m.i}"]`);if(label)label.textContent=receiptText(m);
+ const box=$('#msgs');if(!box)return;
+ const outgoing=box.querySelectorAll('.m.me'),last=outgoing[outgoing.length-1]?.dataset.m;
+ for(const label of box.querySelectorAll('[data-read-id]')){
+  const visible=label.dataset.readId===last;
+  label.hidden=!visible;
+  if(visible){const m=(S.chats[R.n]||[]).find(x=>x.i===last);if(m)label.textContent=receiptText(m)}
  }
 }
 const READ_ACK_PREFIX='MEMORY_READ_ACK_V1:';
@@ -521,7 +525,7 @@ const time=a=>now()-a<864e5?new Date(a).toLocaleTimeString([],{hour:'numeric',mi
 const dayLabel=a=>{const d=new Date(a),today=new Date();if(d.toDateString()===today.toDateString())return 'Today';const y=new Date(today);y.setDate(y.getDate()-1);return d.toDateString()===y.toDateString()?'Yesterday':d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric',year:d.getFullYear()===today.getFullYear()?undefined:'numeric'})};
 function bubble(n,m){const q=m.re&&(S.chats[n]||[]).find(x=>x.i===m.re);const sticker=stickerFromText(m.x);let card={};if(m.kind==='poll'||m.kind==='event'){try{card=JSON.parse(m.x||'{}')}catch{}}
 const body=m.kind==='poll'?`<b>📊 ${esc(card.question||'Poll')}</b>${(card.options||[]).map((o,i)=>`<button class="btn soft wide" data-a="pollvote" data-v="${m.i}|${i}">${esc(o)} · ${(m.pollVotes||[]).filter(v=>(v.option_indexes||[]).includes(i)).length}</button>`).join('')}`:m.kind==='event'?`<b>📅 ${esc(card.title||'Event')}</b><div>${esc(card.when||'')}</div>${card.place?`<div>📍 ${esc(card.place)}</div>`:''}<div class="chips">${['yes','maybe','no'].map(v=>`<button class="chip" data-a="eventrsvp" data-v="${m.i}|${v}">${v==='yes'?'Going':v==='maybe'?'Maybe':'Can’t go'} · ${(m.eventVotes||[]).filter(x=>x.response===v).length}</button>`).join('')}</div>`:m.kind==='file'?`<button class="btn soft wide" data-a="downloadfile" data-v="${m.i}">📄 ${esc(m.fileName||'Download document')}</button>`:m.kind==='location'?`<a class="btn soft wide" target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(m.x||'')}">📍 Open shared location</a>`:m.audio?`<div class="row"><button class="ib pri" style="width:44px;height:44px" data-a="play" data-v="${m.i}" aria-label="Play">${ic('play',16,true)}</button><svg width="130" height="28" viewBox="0 0 130 28" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true">${[3,7,11,5,3,8,12,6,3,9,5,2,10,7,3,6,4,2].map((h,i)=>`<path d="M${4+i*7} ${14-h}v${2*h}"/>`).join('')}</svg></div>`:(m.art||m.src||(m.storagePath&&['photo','video'].includes(m.kind)))?`<button class="chat-media-preview" data-a="viewchatmedia" data-v="${m.i}" aria-label="Open full size media">${mediaPreview(m)}</button><button style="min-height:44px;width:100%;font-weight:600;font-size:.78rem" data-a="keep" data-v="${m.i}">♡ ${t('saveOur')}</button>`:'';
-return `<div class="m ${m.me?'me':'them'} ${sticker?'sticker-message':''} ${m.r?'has':''} ${now()-m.at<900?'pop':''}" data-m="${m.i}" tabindex="0">${m.pinnedUntil>Date.now()?'<div class="muted" style="font-size:.68rem;margin-bottom:3px">📌 Pinned message</div>':''}${m.forwarded?'<div class="muted" style="font-size:.68rem;margin-bottom:3px">↗ Forwarded</div>':''}${q?`<div class="quote">${esc(preview(q))}</div>`:''}${m.viewOnce?(m.openedAt?'<div class="muted">👁 Opened</div>':m.me?'<div class="muted">👁 View once photo sent</div>':`<button class="btn pri wide" data-a="openonce" data-v="${m.i}">Open once</button>`):body}${!['poll','event'].includes(m.kind)&&sticker?stickerArt(sticker):!m.viewOnce&&!['poll','event'].includes(m.kind)&&m.x?`<div>${formatChatText(m.x)}</div>`:''}<div class="meta">${m.star?'★ ':''}${m.ed?t('edit')+' · ':''}${time(m.at)}${m.sending?' · Sending…':m.failed?` <button class="retry-message" data-a="retryoutgoing" data-v="${m.i}">Failed · Retry</button>`:m.pending?' · Queued':m.me?` <span class="receipt" data-read-id="${m.i}">${receiptText(m)}</span>`:''}</div>${m.r?`<span class="react">${m.r}</span>`:''}</div>`}
+return `<div class="m ${m.me?'me':'them'} ${sticker?'sticker-message':''} ${m.r?'has':''} ${now()-m.at<900?'pop':''}" data-m="${m.i}" tabindex="0">${m.pinnedUntil>Date.now()?'<div class="muted" style="font-size:.68rem;margin-bottom:3px">📌 Pinned message</div>':''}${m.forwarded?'<div class="muted" style="font-size:.68rem;margin-bottom:3px">↗ Forwarded</div>':''}${q?`<div class="quote">${esc(preview(q))}</div>`:''}${m.viewOnce?(m.openedAt?'<div class="muted">👁 Opened</div>':m.me?'<div class="muted">👁 View once photo sent</div>':`<button class="btn pri wide" data-a="openonce" data-v="${m.i}">Open once</button>`):body}${!['poll','event'].includes(m.kind)&&sticker?stickerArt(sticker):!m.viewOnce&&!['poll','event'].includes(m.kind)&&m.x?`<div>${formatChatText(m.x)}</div>`:''}<div class="meta">${m.star?'★ ':''}${m.ed?t('edit')+' · ':''}${time(m.at)}${m.sending?' · Sending…':m.failed?` <button class="retry-message" data-a="retryoutgoing" data-v="${m.i}">Failed · Retry</button>`:m.pending?' · Queued':m.me?` <span class="receipt" data-read-id="${m.i}" hidden>${receiptText(m)}</span>`:''}</div>${m.r?`<span class="react">${m.r}</span>`:''}</div>`}
 
 /* ---------- celebrations ---------- */
 const calm=()=>!!S.reducedMotion||matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -548,7 +552,7 @@ function updateChatFind(move=0){
 }
 function theme(){const v=TH[S.theme]||TH.Berry,r=document.documentElement.style;['page','card','text','muted','primary','end','on','bubble','hero'].forEach((k,i)=>r.setProperty('--'+k,v[i]));r.fontSize=S.size+'px';document.documentElement.lang=S.lang}
 function render(){theme();const key=R.v+(R.n||''),old=$('.scroll'),top=old&&key===lastView?old.scrollTop:0,oldMsgs=$('#msgs'),sameChat=oldMsgs&&key===lastView,oldMsgTop=sameChat?oldMsgs.scrollTop:0,atBottom=!sameChat||oldMsgs.scrollHeight-oldMsgs.clientHeight-oldMsgs.scrollTop<70,box=$('#box'),focusBox=box&&document.activeElement===box&&key===lastView,selection=focusBox?[box.selectionStart,box.selectionEnd]:null;
-app.innerHTML=SC[R.v]();if(!window.memoryAppReady){window.memoryAppReady=true;$('#startup-help')?.setAttribute('hidden','');dispatchEvent(new Event('memory-first-screen'))}const scr=$('.scr');if(key!==lastView&&scr)scr.classList.add('enter');lastView=key;
+app.innerHTML=SC[R.v]();updateReceiptLabels();if(!window.memoryAppReady){window.memoryAppReady=true;$('#startup-help')?.setAttribute('hidden','');dispatchEvent(new Event('memory-first-screen'))}const scr=$('.scr');if(key!==lastView&&scr)scr.classList.add('enter');lastView=key;
 const sc=$('.scroll');if(sc)sc.scrollTop=top;const ms=$('#msgs');if(ms){ms.scrollTop=atBottom?ms.scrollHeight:oldMsgTop;if(scrollToUnread){const marker=ms.querySelector('.unread-marker');if(marker)ms.scrollTop=marker.offsetTop-12;scrollToUnread=false}}if(chatFind.open)updateChatFind();const nextBox=$('#box');resizeComposer(nextBox);if(focusBox&&nextBox){nextBox.focus({preventScroll:true});nextBox.setSelectionRange(...selection)}}
 function resizeComposer(box=$('#box')){
  if(!box)return;box.style.height='auto';box.style.height=Math.min(120,Math.max(46,box.scrollHeight))+'px';const sendButton=box.closest('.composer')?.querySelector('[data-a="send"]');if(sendButton)sendButton.disabled=!box.value.trim()&&!editing;const count=$('#chat-count');if(count){const left=4000-box.value.length;count.hidden=left>500;count.textContent=left+' characters left'}
