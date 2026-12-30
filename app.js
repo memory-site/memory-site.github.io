@@ -160,9 +160,15 @@ function applyReadReceipts(reads){
   if(R.v==='chat'&&R.n===n){const label=document.querySelector(`[data-read-id="${m.i}"]`);if(label&&label.textContent!==receiptText(m))label.textContent=receiptText(m)}
  }
 }
+function readStatus(message='',retry=false){
+ const el=$('#read-status');if(!el)return;
+ el.hidden=!message;el.querySelector('span').textContent=message;
+ el.querySelector('button').hidden=!retry;
+}
 async function markVisibleChatRead(){
  if(!session||document.hidden||R.v!=='chat'||readWriteBusy)return;
  const n=R.n,me=currentUserId(),connection_id=S.connIds[n];if(!me||!connection_id)return;
+ if(!S.typingOn)readStatus('Seen is off in your privacy settings.');
  const list=(S.chats[n]||[]).filter(m=>!m.me&&!m.pending&&m.i);
  const key='memory.readacks.'+me+'.'+connection_id;
  let saved=[];try{saved=JSON.parse(localStorage.getItem(key)||'[]')}catch{}
@@ -178,9 +184,10 @@ async function markVisibleChatRead(){
     try{localStorage.setItem(key,JSON.stringify([...already].slice(-2000)))}catch{}
    }
   }
+  if(S.typingOn)readStatus('');
   const ids=S.notifications.filter(x=>x.type==='message'&&!x.read_at&&list.some(m=>m.i===x.entity_id)).map(x=>x.id);
-  if(ids.length){await rest('notifications',`?id=in.(${ids.join(',')})&user_id=eq.${me}`,{method:'PATCH',body:{read_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}})}
- }finally{readWriteBusy=false}
+  if(ids.length){await rest('notifications',`?id=in.(${ids.join(',')})&user_id=eq.${me}`,{method:'PATCH',body:{read_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}}).catch(()=>{})}
+ }catch(e){readStatus('Could not send Seen update. Check your connection.',true);throw e}finally{readWriteBusy=false}
 }
 async function refreshVisibleReceipts(){
  if(!session||document.hidden||R.v!=='chat'||receiptReadBusy)return;
@@ -190,8 +197,9 @@ async function refreshVisibleReceipts(){
  finally{receiptReadBusy=false}
 }
 setInterval(()=>{markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{})},3000);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{})}});
-let syncTimer=null,syncBusy=false,deferredInstall=null;function startSync(){if(syncTimer)return;let lastFullRefresh=Date.now();flushChatQueue().catch(()=>{});syncTimer=setInterval(async()=>{if(!session||document.hidden||syncBusy)return;syncBusy=true;try{await flushChatQueue();if(R.v==='chat'){if(S.online)await setPresence(R.n,false);await syncActiveChat();return}if(Date.now()-lastFullRefresh<30000)return;lastFullRefresh=Date.now();await loadAccount();await loadUserData();await loadChatMeta();if(needsInitialRefresh){needsInitialRefresh=false;if(R.v==='home')render()}else if(R.v==='chats'){const r=$('#rows');if(r)r.innerHTML=chatRows()}}catch{}finally{syncBusy=false}},10000)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{});refreshChatOnOpen().catch(()=>{})}});
+let syncTimer=null,syncBusy=false,deferredInstall=null;async function refreshChatOnOpen(){if(!session||R.v!=='chat'||syncBusy)return;syncBusy=true;try{await syncActiveChat()}catch{}finally{syncBusy=false}}
+function startSync(){if(syncTimer)return;let lastFullRefresh=Date.now();flushChatQueue().catch(()=>{});syncTimer=setInterval(async()=>{if(!session||document.hidden||syncBusy)return;syncBusy=true;try{await flushChatQueue();if(R.v==='chat'){if(S.online)await setPresence(R.n,false);await syncActiveChat();return}if(Date.now()-lastFullRefresh<30000)return;lastFullRefresh=Date.now();await loadAccount();await loadUserData();await loadChatMeta();if(needsInitialRefresh){needsInitialRefresh=false;if(R.v==='home')render()}else if(R.v==='chats'){const r=$('#rows');if(r)r.innerHTML=chatRows()}}catch{}finally{syncBusy=false}},5000)}
 let pendingImport=null;function downloadFile(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 async function createBackup(){const own=S.mems.filter(m=>m.ownerId===currentUserId()),zip=new MemoryZip.ZipWriter(),manifest=[];let bytes=0,failed=0;for(const m of own){let file=null;if(m.storagePath){try{const res=await sb(`/storage/v1/object/authenticated/memories/${m.storagePath.split('/').map(encodeURIComponent).join('/')}`,{raw:true});if(!res.ok)throw new Error('Could not download this memory for the backup.');const data=new Uint8Array(await res.arrayBuffer());const ext=m.storagePath.split('.').pop();file=`media/${m.i}.${ext}`;zip.add(file,data,new Date(m.at));bytes+=data.length}catch{failed++;continue}}manifest.push({file,kind:m.kind|| (m.note?'note':'photo'),caption:m.caption||'',title:m.note?(m.noteTitle||m.caption||''):undefined,body:m.note?m.x:undefined,taken_at:new Date(m.at).toISOString()})}zip.add('manifest.json',new TextEncoder().encode(JSON.stringify({app:'MEMORY',version:1,memories:manifest},null,1)));const blob=zip.finish();downloadFile(blob,`memory-backup-${new Date().toISOString().slice(0,10)}.zip`);try{await rest('backup_records','',{method:'POST',body:{item_count:manifest.length,total_bytes:bytes,status:failed?'partial':'complete'},headers:{Prefer:'return=minimal'}})}catch{}return{count:manifest.length,bytes:blob.size,failed}}
 async function importBackup(){if(!pendingImport)return;const plan=pendingImport,seen=new Set((await rest('memories',`?owner_id=eq.${currentUserId()}&select=sha256`)).map(x=>x.sha256).filter(Boolean));let added=0,dupes=0,failed=[];for(const entry of plan.media){try{const data=await MemoryZip.bytes(plan.zip,entry.item),hash=await crypto.subtle.digest('SHA-256',data),sha=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');if(seen.has(sha)){dupes++;continue}const f=new File([data],entry.name,{type:entry.mime}),id=uid(),path=`${currentUserId()}/${id}.${entry.name.split('.').pop().toLowerCase()}`,up=await sb(`/storage/v1/object/memories/${path.split('/').map(encodeURIComponent).join('/')}`,{method:'POST',headers:{'content-type':entry.mime,'x-upsert':'true'},body:f,raw:true});if(!up.ok)throw new Error('Upload failed');try{await rest('memories','',{method:'POST',body:{id,kind:entry.mime.startsWith('video/')?'video':'photo',caption:entry.caption,storage_path:path,mime_type:entry.mime,size_bytes:f.size,sha256:sha,taken_at:entry.taken,location:entry.location},headers:{Prefer:'return=minimal'}})}catch(e){await sb(`/storage/v1/object/memories/${path}`,{method:'DELETE'}).catch(()=>{});throw e}seen.add(sha);added++}catch(e){failed.push(`${entry.name}: ${errText(e)}`)}}for(const n of plan.notes){try{const bytes=new TextEncoder().encode((n.title||'')+'\u0000'+(n.body||'')),hash=await crypto.subtle.digest('SHA-256',bytes),sha=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');if(seen.has(sha)){dupes++;continue}const id=uid();await rest('memories','',{method:'POST',body:{id,kind:'note',caption:n.title||'',sha256:sha,taken_at:n.taken_at||new Date().toISOString()},headers:{Prefer:'return=minimal'}});try{await rest('notes','',{method:'POST',body:{memory_id:id,title:n.title||'',body:n.body||''},headers:{Prefer:'return=minimal'}})}catch(e){await rest('memories',`?id=eq.${id}`,{method:'DELETE'}).catch(()=>{});throw e}seen.add(sha);added++}catch(e){failed.push(`Note: ${errText(e)}`)}}pendingImport=null;await loadUserData();render();return{added,dupes,failed,skipped:plan.skipped.length}}
@@ -296,6 +304,7 @@ chat(){const n=R.n,list=chatDisplayMessages(n),w=S.wall[n]||'';
 return `<div class="scr" style="${w?`background:linear-gradient(${w}33,${w}11),var(--page)`:''}">
 <header class="row chat-header"><button class="ib" data-a="backnav" aria-label="Back">${ic('back')}</button>${av(n,44)}<div class="grow chat-identity"><h2>${esc(n)}</h2><div id="typ">${typing[n]?t('typing'):onlineNow[n]?'Online':''}</div></div><button class="ib soft" data-a="chatfind" aria-label="Search this chat">${ic('search',19)}</button><button class="ib soft" data-a="chatoptions" aria-label="Chat options">⋯</button></header>
 ${chatFindBar()}
+<div id="read-status" class="read-status" role="status" hidden><span></span><button data-a="readretry" hidden>Retry</button></div>
 <div class="msgs" id="msgs">${list.length?'':`<div class="chat-empty"><span aria-hidden="true">♡</span><b>Start the conversation</b><p>Send a message or share a photo to begin.</p></div>`}${list.map((m,i)=>`${i===0||new Date(m.at).toDateString()!==new Date(list[i-1].at).toDateString()?`<div class="muted center" style="padding:12px 0 4px;font-size:.75rem">${dayLabel(m.at)}</div>`:``}${m.i===unreadAnchor?'<div class="unread-marker" role="separator" aria-label="Unread messages">Unread messages</div>':''}${bubble(n,m)}`).join('')}${typing[n]?`<div class="m them dots" aria-label="${t('typing')}"><i></i><i></i><i></i></div>`:''}</div>
 <button id="chat-latest" class="chat-latest" data-a="chatlatest" hidden>↓ New messages</button>
 ${replyTo||editing?`<div class="row soft" style="margin:0 14px 6px;border-radius:16px;padding:4px 4px 4px 14px;background:var(--bubble)"><div class="grow one muted">${editing?t('edit'):t('reply')}: ${esc(preview(editing||replyTo))}</div><button class="ib" data-a="noreply" aria-label="${t('cancel')}">${ic('close',18)}</button></div>`:''}
@@ -551,7 +560,7 @@ addEventListener('popstate',e=>{
  else if(state&&SC[state]){if(e.state.seg)seg=e.state.seg;go(state,e.state.n,false)}
  else{go('home',undefined,false);history.replaceState({memoryNav:'home'},'')}
 });
-function go(v,n,record=true){if(v==='chat'&&(R.v!=='chat'||R.n!==n)){const count=Number(S.unread[n]||0);unreadAnchor=firstUnreadId(chatDisplayMessages(n),count);scrollToUnread=!!unreadAnchor}else if(v!=='chat'){unreadAnchor=null;scrollToUnread=false}clearTimeout(slideTimer);if(v!=='home'){endSelection();memoryQuery=''}if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}if(v!=='chat'||n!==R.n)chatFind={open:false,query:'',index:0};if(record&&!(R.v===v&&R.n===n))recordRoute(v,n);if(R.v==='chat'&&R.n&&!(v==='chat'&&n===R.n))setPresence(R.n,false,true);R={v,n};if(v==='chat'&&n)setPresence(n,false);O=null;over.innerHTML='';replyTo=editing=null;if(v==='chat'){delete S.unread[n];save()}render();if(v==='chat')markVisibleChatRead().catch(()=>{})}
+function go(v,n,record=true){if(v==='chat'&&(R.v!=='chat'||R.n!==n)){const count=Number(S.unread[n]||0);unreadAnchor=firstUnreadId(chatDisplayMessages(n),count);scrollToUnread=!!unreadAnchor}else if(v!=='chat'){unreadAnchor=null;scrollToUnread=false}clearTimeout(slideTimer);if(v!=='home'){endSelection();memoryQuery=''}if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}if(v!=='chat'||n!==R.n)chatFind={open:false,query:'',index:0};if(record&&!(R.v===v&&R.n===n))recordRoute(v,n);if(R.v==='chat'&&R.n&&!(v==='chat'&&n===R.n))setPresence(R.n,false,true);R={v,n};if(v==='chat'&&n)setPresence(n,false);O=null;over.innerHTML='';replyTo=editing=null;if(v==='chat'){delete S.unread[n];save()}render();if(v==='chat'){markVisibleChatRead().catch(()=>{});refreshChatOnOpen().catch(()=>{})}}
 function sheet(html){clearTimeout(slideTimer);over.innerHTML=`<div class="veil" data-a="veil"><div class="drawer col" role="dialog" aria-modal="true">${html}</div></div>`;const b=over.querySelector('button,input');if(b)b.focus({preventScroll:true})}
 const shut=()=>{clearTimeout(slideTimer);if(pendingChatMedia){URL.revokeObjectURL(pendingChatMedia.url);pendingChatMedia=null}over.innerHTML='';O=null;clearTimeout(stTimer)};
 let tstTimer;
@@ -724,6 +733,7 @@ play:v=>{const m=msg(v);new Audio(m.audio==='chime'?CHIME:m.audio).play().catch(
 keep:v=>{const m=msg(v);if(S.mems.some(x=>x.key===m.i))return toast(t('saved'));S.mems.push({i:uid(),key:m.i,at:now(),x:m.x||'',art:m.art||'',src:m.src||'',with:m.me?[R.n]:[],from:m.me?'':R.n,rep:{}});save();toast(t('saved'));bigHeart()},
 chatfind:()=>{chatFind={open:!chatFind.open,query:'',index:0};render();if(chatFind.open)$('#chatfind-input')?.focus({preventScroll:true})},
  chatfindstep:v=>updateChatFind(Number(v)),
+ readretry:()=>{markVisibleChatRead().catch(()=>{})},
  chatlatest:()=>{const m=$('#msgs');if(m)m.scrollTo({top:m.scrollHeight,behavior:calm()?'auto':'smooth'});const b=$('#chat-latest');if(b){b.hidden=true;b.textContent='↓ Latest messages'}},
  stickers:()=>{if(editing)return toast('Finish editing before sending a sticker.');stickerPicker()},
  stickertab:v=>stickerPicker(v),
