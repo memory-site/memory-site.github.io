@@ -209,7 +209,7 @@ async function markVisibleChatRead(){
   }
   if(S.typingOn)readStatus('');
   const ids=S.notifications.filter(x=>x.type==='message'&&!x.read_at&&list.some(m=>m.i===x.entity_id)).map(x=>x.id);
-  if(ids.length){await rest('notifications',`?id=in.(${ids.join(',')})&user_id=eq.${me}`,{method:'PATCH',body:{read_at:new Date().toISOString()},headers:{Prefer:'return=minimal'}}).catch(()=>{})}
+  if(ids.length){const read_at=new Date().toISOString();try{await rest('notifications',`?id=in.(${ids.join(',')})&user_id=eq.${me}`,{method:'PATCH',body:{read_at},headers:{Prefer:'return=minimal'}});for(const x of S.notifications)if(ids.includes(x.id))x.read_at=read_at}catch{}}
  }catch(e){readStatus('Could not send Seen update. Check your connection.',true);throw e}finally{readWriteBusy=false}
 }
 let lastReceiptLookup={name:'',at:0};
@@ -229,10 +229,64 @@ async function refreshVisibleReceipts(){
   lastReceiptLookup={name:n,at:Date.now()};
  }finally{receiptReadBusy=false}
 }
-setInterval(()=>{markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{});updateReceiptLabels()},3000);
+setInterval(()=>{if(R.v==='chat'&&!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{})}},500);
+setInterval(updateReceiptLabels,15000);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){markVisibleChatRead().catch(()=>{});refreshVisibleReceipts().catch(()=>{});refreshChatOnOpen().catch(()=>{});refreshVisibleReceipts().catch(()=>{})}});
+const activeChatProbes=new Map();
+async function refreshActiveChatQuickly(){
+ const name=R.n,connection_id=S.connIds[name];if(R.v!=='chat'||!connection_id)return;
+ const previous=activeChatProbes.get(connection_id);
+ let head=null;
+ try{
+  const rows=await rest('messages',`?select=id,kind,body,created_at,edited_at,deleted_at&connection_id=eq.${connection_id}&order=created_at.desc&limit=1`);
+  const row=rows[0];head=row?JSON.stringify([row.id,typingStamp(row)!==null?'typing':row.edited_at,row.deleted_at]):'empty';
+ }catch{}
+ if(R.v!=='chat'||R.n!==name)return;
+ if(!previous||head!==previous.head||Date.now()-previous.fullAt>=2000){
+  await syncActiveChat();
+  activeChatProbes.set(connection_id,{head,fullAt:Date.now()});
+ }
+}
 let syncTimer=null,syncBusy=false,deferredInstall=null;async function refreshChatOnOpen(){if(!session||R.v!=='chat'||syncBusy)return;syncBusy=true;try{await syncActiveChat()}catch{}finally{syncBusy=false}}
-function startSync(){if(syncTimer)return;let lastFullRefresh=Date.now();flushChatQueue().catch(()=>{});syncTimer=setInterval(async()=>{if(!session||document.hidden||syncBusy)return;syncBusy=true;try{await flushChatQueue();if(R.v==='chat'){if(S.online&&Date.now()-(presenceWriteTimes.get(S.connIds[R.n])||0)>15000)setPresence(R.n,false).catch(()=>{});await syncActiveChat();return}if(Date.now()-lastFullRefresh<30000)return;lastFullRefresh=Date.now();await loadAccount();await loadUserData();await loadChatMeta();if(needsInitialRefresh){needsInitialRefresh=false;if(R.v==='home')render()}else if(R.v==='chats'){const r=$('#rows');if(r)r.innerHTML=chatRows()}}catch{}finally{syncBusy=false}},2000)}
+const visibleViewHeads=new Map();
+function probeVisibleView(view){
+ const me=currentUserId();if(!me)return null;
+ const notificationProbe=()=>rest('notifications','?select=id,read_at&user_id=eq.'+me+'&order=created_at.desc&limit=3');
+ if(view==='home')return Promise.all([rest('memories','?select=id,caption,mood,created_at&order=created_at.desc&limit=5'),notificationProbe()]);
+ if(view==='chats')return Promise.all([rest('messages','?select=id,kind,body,edited_at,deleted_at&order=created_at.desc&limit=5'),notificationProbe()]).then(([messages,notifications])=>[messages.map(m=>typingStamp(m)!==null?[m.id,'typing']:[m.id,m.edited_at,m.deleted_at]),notifications]);
+ if(view==='albums')return rest('albums','?select=id,name,description,cover_memory_id,created_at&order=created_at.desc&limit=5');
+ if(view==='profile')return rest('profiles','?select=display_name,avatar_path,theme,text_size,typing_seen,show_online&id=eq.'+me);
+ return null;
+}
+function showRefreshedView(view){
+ if(R.v!==view)return;
+ if(view==='chats'){const rows=$('#rows');if(rows)rows.innerHTML=chatRows();return}
+ if(!document.activeElement?.matches('input,textarea,[contenteditable="true"]'))render();
+}
+function startSync(){
+ if(syncTimer)return;
+ let lastFullRefresh=Date.now(),lastQueueCheck=Date.now();
+ flushChatQueue().catch(()=>{});
+ syncTimer=setInterval(async()=>{
+  if(!session||document.hidden||syncBusy)return;
+  syncBusy=true;
+  try{
+   if(Date.now()-lastQueueCheck>=3000){lastQueueCheck=Date.now();await flushChatQueue()}
+   if(R.v==='chat'){
+    if(S.online&&Date.now()-(presenceWriteTimes.get(S.connIds[R.n])||0)>15000)setPresence(R.n,false).catch(()=>{});
+    await refreshActiveChatQuickly();return;
+   }
+   const view=R.v,probe=await probeVisibleView(view),key=currentUserId()+':'+view;
+   const signature=probe===null?null:JSON.stringify(probe),previous=visibleViewHeads.get(key);
+   if(signature!==null)visibleViewHeads.set(key,signature);
+   const changed=signature!==null&&previous!==undefined&&previous!==signature;
+   if(!changed&&Date.now()-lastFullRefresh<30000)return;
+   await loadAccount();await loadUserData();await loadChatMeta();lastFullRefresh=Date.now();
+   if(needsInitialRefresh){needsInitialRefresh=false;if(R.v==='home')render()}
+   else showRefreshedView(view);
+  }catch{}finally{syncBusy=false}
+ },500);
+}
 let pendingImport=null;function downloadFile(blob,name){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 async function createBackup(){const own=S.mems.filter(m=>m.ownerId===currentUserId()),zip=new MemoryZip.ZipWriter(),manifest=[];let bytes=0,failed=0;for(const m of own){let file=null;if(m.storagePath){try{const res=await sb(`/storage/v1/object/authenticated/memories/${m.storagePath.split('/').map(encodeURIComponent).join('/')}`,{raw:true});if(!res.ok)throw new Error('Could not download this memory for the backup.');const data=new Uint8Array(await res.arrayBuffer());const ext=m.storagePath.split('.').pop();file=`media/${m.i}.${ext}`;zip.add(file,data,new Date(m.at));bytes+=data.length}catch{failed++;continue}}manifest.push({file,kind:m.kind|| (m.note?'note':'photo'),caption:m.caption||'',title:m.note?(m.noteTitle||m.caption||''):undefined,body:m.note?m.x:undefined,taken_at:new Date(m.at).toISOString()})}zip.add('manifest.json',new TextEncoder().encode(JSON.stringify({app:'MEMORY',version:1,memories:manifest},null,1)));const blob=zip.finish();downloadFile(blob,`memory-backup-${new Date().toISOString().slice(0,10)}.zip`);try{await rest('backup_records','',{method:'POST',body:{item_count:manifest.length,total_bytes:bytes,status:failed?'partial':'complete'},headers:{Prefer:'return=minimal'}})}catch{}return{count:manifest.length,bytes:blob.size,failed}}
 async function importBackup(){if(!pendingImport)return;const plan=pendingImport,seen=new Set((await rest('memories',`?owner_id=eq.${currentUserId()}&select=sha256`)).map(x=>x.sha256).filter(Boolean));let added=0,dupes=0,failed=[];for(const entry of plan.media){try{const data=await MemoryZip.bytes(plan.zip,entry.item),hash=await crypto.subtle.digest('SHA-256',data),sha=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');if(seen.has(sha)){dupes++;continue}const f=new File([data],entry.name,{type:entry.mime}),id=uid(),path=`${currentUserId()}/${id}.${entry.name.split('.').pop().toLowerCase()}`,up=await sb(`/storage/v1/object/memories/${path.split('/').map(encodeURIComponent).join('/')}`,{method:'POST',headers:{'content-type':entry.mime,'x-upsert':'true'},body:f,raw:true});if(!up.ok)throw new Error('Upload failed');try{await rest('memories','',{method:'POST',body:{id,kind:entry.mime.startsWith('video/')?'video':'photo',caption:entry.caption,storage_path:path,mime_type:entry.mime,size_bytes:f.size,sha256:sha,taken_at:entry.taken,location:entry.location},headers:{Prefer:'return=minimal'}})}catch(e){await sb(`/storage/v1/object/memories/${path}`,{method:'DELETE'}).catch(()=>{});throw e}seen.add(sha);added++}catch(e){failed.push(`${entry.name}: ${errText(e)}`)}}for(const n of plan.notes){try{const bytes=new TextEncoder().encode((n.title||'')+'\u0000'+(n.body||'')),hash=await crypto.subtle.digest('SHA-256',bytes),sha=[...new Uint8Array(hash)].map(x=>x.toString(16).padStart(2,'0')).join('');if(seen.has(sha)){dupes++;continue}const id=uid();await rest('memories','',{method:'POST',body:{id,kind:'note',caption:n.title||'',sha256:sha,taken_at:n.taken_at||new Date().toISOString()},headers:{Prefer:'return=minimal'}});try{await rest('notes','',{method:'POST',body:{memory_id:id,title:n.title||'',body:n.body||''},headers:{Prefer:'return=minimal'}})}catch(e){await rest('memories',`?id=eq.${id}`,{method:'DELETE'}).catch(()=>{});throw e}seen.add(sha);added++}catch(e){failed.push(`Note: ${errText(e)}`)}}pendingImport=null;await loadUserData();render();return{added,dupes,failed,skipped:plan.skipped.length}}
