@@ -291,4 +291,8 @@ button:disabled{opacity:.45;cursor:not-allowed}
 /* Keep the one-to-one chat header readable in the narrow phone frame. */
 .scr:has(.msgs)>header{gap:6px;min-width:0}
 .scr:has(.msgs)>header>.grow{flex:1 1 80px;min-width:0}
-.scr:has(.msgs)>header h2{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-header{padding:12px;background:var(--card);border-radius:0 0 26px 26px;box-shadow:0 8px 22px rgba(60,20,70,.12);z-index:2;gap:8px!important;flex:none}
+.chat-header .chat-identity{flex:1 1 0;min-width:0}
+.chat-header h2{margin:0;line-height:1.2;overflow-wrap:anywhere;font-size:1.1rem}
+.chat-header #typ{font-size:.8rem;font-weight:600;color:var(--primary)}
+.chat-header .ib{flex:none}
